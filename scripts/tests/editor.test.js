@@ -100,6 +100,9 @@ test("editor: another agent's live lock blocks mutating tools but not read-only 
   const editor = await open(root)
   try {
     assert.equal((await editor.tool("editor_status")).Project, "fixture")
+    for (const name of ["instance_status", "list_toolsets", "describe_toolset"]) {
+      assert.equal((await editor.tool(name)).called, name)
+    }
     await assert.rejects(editor.tool("scene_trace"), /locked by someone-else/)
   } finally { await editor.close() }
 })
@@ -122,6 +125,14 @@ test("editor: requireLock refuses unlocked mutation", async () => {
   const editor = await open(root, { config: { requireLock: true } })
   try {
     await assert.rejects(editor.tool("scene_trace"), /requires an editor lock/)
+  } finally { await editor.close() }
+})
+
+test("editor: null-id protocol errors reject pending calls immediately", async () => {
+  const { root } = project()
+  const editor = await open(root)
+  try {
+    await assert.rejects(editor.tool("protocol_error", {}, 2000), /protocol error: bad framing/)
   } finally { await editor.close() }
 })
 

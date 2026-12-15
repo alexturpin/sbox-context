@@ -57,6 +57,33 @@ test("docs follow section links, deduplicate index aliases, preserve code, and k
   assert.equal((await readManifest(root)).resources.docs.contentSha256, (await fingerprint(destination)).contentSha256)
 })
 
+test("only 404s outside the docs index are tolerated and recorded as online links", async (t) => {
+  const root = await project(t)
+  const destination = resolvePaths(root).docs
+  const missing = "https://sbox.game/dev/doc/old.md"
+  let status = 404
+  let index = "[New](/dev/doc/new.md)"
+  const requestText = async url => {
+    if (url.pathname === "/llms.txt") return index
+    if (url.pathname === "/dev/doc/new.md") return "[Old](/dev/doc/old.md#top)\n~~~\n[Example](/dev/doc/example.md)\n~~~"
+    assert.equal(url.href, missing)
+    throw Object.assign(new Error("HTTP " + status), { status })
+  }
+  const sync = () => synchronizeResource(root, "docs", destination, stage =>
+    fetchDocs(stage, { requestText, delayMs: 0, jitterMs: 0 }))
+  const before = await sync()
+  assert.equal(before.indexedPages, 1)
+  assert.deepEqual(before.missingCrossLinks, [missing])
+  assert.ok((await fs.readFile(path.join(destination, "new.md"), "utf8")).includes(missing + "#top"))
+  status = 503
+  await assert.rejects(sync(), /HTTP 503/)
+  index += "\n[Old](/dev/doc/old.md)"
+  status = 404
+  await assert.rejects(sync(), /HTTP 404/)
+  assert.deepEqual((await readManifest(root)).resources.docs, before)
+  assert.equal((await fingerprint(destination)).contentSha256, before.contentSha256)
+})
+
 test("failed docs acquisition leaves a managed snapshot and manifest untouched", async (t) => {
   const root = await project(t)
   const destination = resolvePaths(root).docs

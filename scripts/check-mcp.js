@@ -3,6 +3,7 @@ import path from "node:path"
 import { isEntryPoint } from "./entry.js"
 import { spawnSync } from "node:child_process"
 import { findEngine } from "./engine.js"
+import { statusProjectRoot } from "./editor.js"
 
 const PROTOCOL = "2025-11-25"
 
@@ -14,7 +15,7 @@ const PROTOCOL = "2025-11-25"
 export function checkCli({ projectRoot = process.cwd(), engine, run = runCli, timeoutMs = 30000 } = {}) {
   const located = engine ?? findEngine()
   if (!located) throw new Error("No s&box installation found (set FACEPUNCH_ENGINE or pass --engine)")
-  if (!located.cli) throw new Error(`No sbox-cli in ${located.dir}; engines before 26.10.13 use the HTTP server (--url)`)
+  if (!located.cli) throw new Error(`No sbox-cli in ${located.dir}. Check the installation or pass --engine.`)
   const listed = run(located.cli, ["--list"], projectRoot, timeoutMs)
   if (listed.status !== 0) throw new Error(`sbox-cli --list failed: ${listed.stderr.trim()}`)
   const instances = JSON.parse(listed.stdout || "[]")
@@ -26,6 +27,10 @@ export function checkCli({ projectRoot = process.cwd(), engine, run = runCli, ti
   }
   let editorStatus
   try { editorStatus = JSON.parse(status.stdout) } catch { throw new Error("editor_status did not return JSON") }
+  const actual = statusProjectRoot(editorStatus)
+  if (typeof actual !== "string" || !actual || path.relative(projectRoot, actual)) {
+    throw new Error(`Expected editor project root ${projectRoot}, received ${actual ?? "no project root"}`)
+  }
   return { transport: "sbox-cli", cli: located.cli, xmlDocs: located.xmlDocs, instances, editorStatus }
 }
 
@@ -35,6 +40,7 @@ function runCli(cli, args, cwd, timeoutMs) {
   return result
 }
 
+// Backward compatibility for explicit --url callers only. Never fall back from the CLI.
 export const DEFAULT_URL = "http://127.0.0.1:7269/mcp"
 
 export function validateEndpoint(value) {
@@ -89,9 +95,8 @@ export async function checkMcp(value = DEFAULT_URL, options = {}) {
 }
 
 export const HELP = `Usage: node check-mcp.js [--project-root <dir>] [--engine <sbox-dir>] [--timeout-ms 30000]
-       node check-mcp.js --url http://127.0.0.1:7269/mcp     (editors before 26.10.13)
-Read-only: lists running instances and calls editor_status through sbox-cli from the
-project folder, or through the legacy HTTP endpoint with --url. No configuration writes.`
+Read-only: lists running instances and verifies editor_status through sbox-cli from the
+project root. No configuration writes.`
 
 export async function main(args) {
   if (args.includes("--help") || args.includes("-h")) { console.log(HELP); return }
@@ -108,15 +113,17 @@ export async function main(args) {
     } else options[key] = value
   }
   if (options.url && (options.projectRoot || options.engine)) throw new Error("--url is the legacy HTTP check; it takes no --project-root or --engine")
+  const engine = options.engine && findEngine(options.engine)
+  if (options.engine && !engine) throw new Error(`No installation at ${options.engine}`)
   const result = options.url ? await checkMcp(options.url, { timeoutMs: options.timeoutMs }) :
     checkCli({ projectRoot: options.projectRoot ? path.resolve(options.projectRoot) : process.cwd(),
-      engine: options.engine ? findEngine(options.engine) ?? undefined : undefined, timeoutMs: options.timeoutMs })
+      engine, timeoutMs: options.timeoutMs })
   console.log(JSON.stringify(result, null, 2))
 }
 
 if (isEntryPoint(import.meta.url)) {
   main(process.argv.slice(2)).catch((error) => {
-    console.error(`${error.message}\nOpen the intended project in the s&box editor (Project Settings > AI > Enable MCP Communication must be on), and run from the desktop session: the named pipe is not reachable from a remote SSH session.`)
+    console.error(`${error.message}\nCheck the open project, desktop session and Project Settings > AI > Enable MCP Communication.`)
     process.exitCode = 1
   })
 }

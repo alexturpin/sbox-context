@@ -81,7 +81,7 @@ function cliFixture(replies) {
 test("sbox-cli check lists instances, then reads editor_status from the project folder only", () => {
   const fake = cliFixture({
     "--list": { status: 0, stdout: '[{"pid":4,"kind":"editor","project":"C:/game/game.sbproj"}]', stderr: "" },
-    "--call": { status: 0, stdout: '{"Project":"game","ActiveScenePath":"scenes/main.scene"}', stderr: "" },
+    "--call": { status: 0, stdout: '{"Project":"game","Paths":{"ProjectRoot":"C:/game"},"ActiveScenePath":"scenes/main.scene"}', stderr: "" },
   })
   const result = checkCli({ projectRoot: "C:/game", engine, run: fake.run })
   assert.deepEqual(fake.calls.map((call) => call.args), [["--list"], ["--call", "editor_status"]])
@@ -91,17 +91,27 @@ test("sbox-cli check lists instances, then reads editor_status from the project 
   assert.equal(result.editorStatus.ActiveScenePath, "scenes/main.scene")
 })
 
-test("sbox-cli failures name the cause, and an engine without sbox-cli points at the HTTP check", () => {
+test("sbox-cli check rejects missing or mismatched editor project roots", () => {
+  for (const stdout of ['{}', '{"Paths":{"ProjectRoot":"C:/other"}}']) {
+    const fake = cliFixture({
+      "--list": { status: 0, stdout: "[]" },
+      "--call": { status: 0, stdout },
+    })
+    assert.throws(() => checkCli({ projectRoot: "C:/game", engine, run: fake.run }), /Expected editor project root/)
+  }
+})
+
+test("sbox-cli failures name the cause without suggesting a transport fallback", () => {
   const none = cliFixture({
     "--list": { status: 0, stdout: "[]", stderr: "" },
     "--call": { status: 1, stdout: "", stderr: "sbox-cli: No running editor has C:/game/game.sbproj open." },
   })
   assert.throws(() => checkCli({ projectRoot: "C:/game", engine, run: none.run }), /No running editor.*no running editor or game was listed/)
-  assert.throws(() => checkCli({ engine: { dir: "C:/old", cli: null, xmlDocs: [] }, run: none.run }), /before 26\.10\.13.*--url/)
+  assert.throws(() => checkCli({ engine: { dir: "C:/old", cli: null, xmlDocs: [] }, run: none.run }), /No sbox-cli.*--engine/)
 })
 
 test("engine lookup prefers an explicit folder, then FACEPUNCH_ENGINE, then the user variable", () => {
-  const present = new Set(["C:/a", "C:/b", "C:/b/bin/managed/sbox-cli.exe", "C:/b/bin/managed/Sandbox.Tools.xml"].map((p) => p.replaceAll("/", "\\")))
+  const present = new Set(["C:/a", "C:/b", "C:/b/bin/managed/sbox-cli.exe", "C:/b/bin/managed/sbox-cli", "C:/b/bin/managed/Sandbox.Tools.xml"].map((p) => p.replaceAll("/", "\\")))
   const exists = (p) => present.has(p.replaceAll("/", "\\"))
   assert.equal(findEngine("C:/missing", { env: {}, readUserVariable: () => "C:/b", exists }), null)
   const fromEnv = findEngine(undefined, { env: { FACEPUNCH_ENGINE: "C:/b" }, readUserVariable: () => "C:/a", exists })

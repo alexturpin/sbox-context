@@ -132,6 +132,7 @@ export async function fetchText(value, options = {}) {
       }
       if (!response.ok) {
         const error = new Error(`HTTP ${response.status} fetching ${url.href}`)
+        error.status = response.status
         error.retryable = response.status === 429 || response.status >= 500
         const seconds = Number(response.headers.get("retry-after"))
         error.delayMs = Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1000, 10000) : undefined

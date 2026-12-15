@@ -9,15 +9,14 @@ import { lockPath, refresh, status as lockStatus } from "./editor-lock.js"
 /**
  * Scripted access to a running s&box editor through sbox-cli (engine 26.10.13 and later).
  *
- * Why not only the client's own MCP entry: headless agent runs (for example `codex exec`) may refuse
- * mutating MCP tools, scripts need the same access as agents, and several agents sharing one editor
- * need a lock, an open-project check and a per-project deny list that a raw MCP entry cannot enforce.
+ * For repeated calls or several writers, add a cooperative lock, an open-project check
+ * and an optional deny list. Routine calls can use the installed CLI directly.
  * This client keeps one `sbox-cli --connect <sbproj>` child per session and speaks the editor's
  * JSON-RPC over its stdin/stdout, one JSON object per line.
  */
 export const PROTOCOL = "2025-11-25"
-export const TOP_LEVEL = new Set(["editor_status", "search_tools", "read_console", "call_tool", "call_tools"])
-export const READ_ONLY = new Set(["editor_status", "search_tools", "read_console"])
+export const READ_ONLY = new Set(["editor_status", "instance_status", "search_tools", "list_toolsets", "describe_toolset", "read_console"])
+export const TOP_LEVEL = new Set([...READ_ONLY, "call_tool", "call_tools"])
 export const CONFIG_NAME = "sbox-editor.json"
 
 export class ToolError extends Error {
@@ -108,6 +107,12 @@ export async function openEditor({
       if (!line) continue
       let message
       try { message = JSON.parse(line) } catch { stderr.push(`stdout: ${line}`); continue }
+      if (message?.id === null && message.error) {
+        exitError = new Error(`sbox-cli protocol error: ${message.error.message ?? JSON.stringify(message.error)}`)
+        failAll(exitError)
+        child.stdin.end()
+        return
+      }
       const entry = pending.get(message?.id)
       if (!entry) continue
       pending.delete(message.id)
@@ -208,13 +213,12 @@ export async function openEditor({
 
 export const HELP = `Usage: node editor.js <tool> [<json> | @<file.json>] [options]
        node editor.js tools/list | initialize | status
-Calls one editor tool through sbox-cli. Top-level tools (editor_status, search_tools,
-read_console, call_tool, call_tools) are called directly; any other name goes through call_tool.
+Calls one editor tool through sbox-cli. Registry tools go through call_tool.
 Options:
   --project-root <dir>  game folder holding the .sbproj (default: current directory)
   --sbproj <file>       when the folder holds more than one .sbproj
   --engine <dir>        s&box install folder (default: FACEPUNCH_ENGINE, then Steam's)
-  --holder <name>       your editor lock holder (or SBOX_EDITOR_LOCK_HOLDER); refreshed per call
+  --holder <name>       your editor lock holder (or SBOX_EDITOR_LOCK_HOLDER); refreshed on guarded calls
   --lock <file>         lock file (default <project>/.sbox-editor.lock)
   --out <file>          write the result as JSON instead of printing it
   --timeout-ms <ms>     per-call timeout (default 120000)
@@ -266,7 +270,7 @@ export async function main(args) {
 
 if (isEntryPoint(import.meta.url)) {
   main(process.argv.slice(2)).then((code) => { process.exitCode = code }, (error) => {
-    console.error(`${error.message}\nThe editor must be running with this project open (Project Settings > AI > Enable MCP Communication on); run from the desktop session, not over SSH.`)
+    console.error(`${error.message}\nCheck the open project, desktop session and Project Settings > AI > Enable MCP Communication.`)
     process.exitCode = 1
   })
 }

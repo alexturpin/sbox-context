@@ -16,6 +16,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     const inner = name === "call_tool" ? args.name : name
     if (inner === "editor_status") reply(message.id, { structuredContent: { Project: "fixture", Paths: { ProjectRoot: process.env.FAKE_ROOT } } })
     else if (inner === "fail_tool") reply(message.id, { isError: true, content: [{ type: "text", text: "boom" }] })
+    else if (inner === "protocol_error") process.stdout.write('{"jsonrpc":"2.0","id":null,"error":{"message":"bad framing"}}\n')
     else if (inner === "hang") { /* never answers */ }
     else reply(message.id, { content: [{ type: "text", text: JSON.stringify({ called: inner, args: name === "call_tool" ? args.arguments : args }) }] })
   }

@@ -175,13 +175,13 @@ function removeApiReferenceSection(markdown) {
   )
 }
 
-export function relativeHref(fromUrl, href) {
+export function relativeHref(fromUrl, href, missing) {
   if (href.startsWith("#")) {
     return href
   }
 
   const targetUrl = toFetchUrl(href, fromUrl)
-  if (!targetUrl) {
+  if (!targetUrl || missing?.has(targetUrl.href)) {
     try {
       const resolved = resolveUrl(href, fromUrl)
       return ["https:", "http:"].includes(resolved.protocol) ? resolved.href : href
@@ -208,7 +208,7 @@ export function relativeHref(fromUrl, href) {
   return `${relativePath}${hash}`
 }
 
-function rewriteMarkdownLinks(markdown, fromUrl) {
+function rewriteMarkdownLinks(markdown, fromUrl, missing) {
   return splitFencedCodeBlocks(markdown)
     .map((part, index) => {
       if (index % 2 === 1) {
@@ -224,27 +224,28 @@ function rewriteMarkdownLinks(markdown, fromUrl) {
               return match
             }
 
-            return `${prefix}${joinMarkdownDestination(parsed, relativeHref(fromUrl, parsed.href))}${suffix}`
+            return `${prefix}${joinMarkdownDestination(parsed, relativeHref(fromUrl, parsed.href, missing))}${suffix}`
           },
         )
         .replace(/^(\s*\[[^\]\n]+]:\s*)(\S+)/gm, (match, prefix, href) => {
-          return `${prefix}${relativeHref(fromUrl, href)}`
+          return `${prefix}${relativeHref(fromUrl, href, missing)}`
         })
         .replace(
           /(<)(https?:\/\/[^>\s]+|\/dev\/doc\/[^>\s]+)(>)/g,
           (match, prefix, href, suffix) => {
-            return `${prefix}${relativeHref(fromUrl, href)}${suffix}`
+            return `${prefix}${relativeHref(fromUrl, href, missing)}${suffix}`
           },
         )
         .replace(/((?:href|src)=["'])([^"']+)(["'])/g, (match, prefix, href, suffix) => {
-          return `${prefix}${relativeHref(fromUrl, href)}${suffix}`
+          return `${prefix}${relativeHref(fromUrl, href, missing)}${suffix}`
         })
     })
     .join("")
 }
 
-function enqueueDiscoveredLinks(markdown, baseUrl, queued, seen, queue) {
-  for (const destination of extractMarkdownDestinations(markdown)) {
+function enqueueDiscoveredLinks(markdown, baseUrl, queued, queue) {
+  const prose = splitFencedCodeBlocks(markdown).filter((_, i) => i % 2 === 0).join("\n")
+  for (const destination of extractMarkdownDestinations(prose)) {
     const parsed = splitMarkdownDestination(destination)
     const href = parsed ? parsed.href : destination
     const fetchUrl = toFetchUrl(href, baseUrl)
@@ -254,7 +255,7 @@ function enqueueDiscoveredLinks(markdown, baseUrl, queued, seen, queue) {
     }
 
     const key = fetchUrl.href
-    if (seen.has(key) || queued.has(key)) {
+    if (queued.has(key)) {
       continue
     }
 
@@ -263,7 +264,7 @@ function enqueueDiscoveredLinks(markdown, baseUrl, queued, seen, queue) {
   }
 }
 
-async function writeGeneratedFiles(llmsMarkdown, pages, outputDir) {
+async function writeGeneratedFiles(llmsMarkdown, pages, outputDir, missing) {
   await fs.mkdir(outputDir, { recursive: true })
 
   const indexOutput = path.join(outputDir, "index.md")
@@ -274,7 +275,7 @@ async function writeGeneratedFiles(llmsMarkdown, pages, outputDir) {
     const url = new URL(href)
     const outputPath = localPathForUrl(url, outputDir)
     await fs.mkdir(path.dirname(outputPath), { recursive: true })
-    await fs.writeFile(outputPath, rewriteMarkdownLinks(markdown, url))
+    await fs.writeFile(outputPath, rewriteMarkdownLinks(markdown, url, missing))
   }
 }
 
@@ -299,18 +300,28 @@ export async function fetchDocs(outputDir, options = {}) {
     return text
   }
   const index = await get(LLMS_URL)
-  enqueueDiscoveredLinks(index, LLMS_URL, queued, seen, queue)
+  enqueueDiscoveredLinks(index, LLMS_URL, queued, queue)
   if (!queue.length) throw new Error("No documentation links found in the official llms.txt")
+  const required = new Set(queued)
+  const missing = new Set()
   while (queue.length) {
     const url = queue.shift()
-    queued.delete(url.href)
-    if (seen.has(url.href)) continue
-    const markdown = await get(url)
+    let markdown
+    try {
+      markdown = await get(url)
+    } catch (error) {
+      // Old cross-links can outlive a page move. Never relax the published index.
+      if (required.has(url.href) || error.status !== 404) throw error
+      console.warn("Broken documentation cross-link: " + url.href)
+      missing.add(url.href)
+      continue
+    }
     seen.set(url.href, markdown)
-    enqueueDiscoveredLinks(markdown, url, queued, seen, queue)
+    enqueueDiscoveredLinks(markdown, url, queued, queue)
   }
   // Validate every destination before writing even the staged snapshot.
   for (const href of seen.keys()) assertWithin(outputDir, localPathForUrl(new URL(href), outputDir))
-  await writeGeneratedFiles(index, seen, outputDir)
-  return { url: LLMS_URL.href, pages: seen.size, selection: "website" }
+  await writeGeneratedFiles(index, seen, outputDir, missing)
+  return { url: LLMS_URL.href, pages: seen.size, indexedPages: required.size,
+    missingCrossLinks: [...missing], selection: "website" }
 }

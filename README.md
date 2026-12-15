@@ -1,52 +1,46 @@
 # sbox-context
 
-A reusable Codex and Claude Code skill for preparing and consulting official s&box documentation, API pages, optional public engine source, and the editor MCP connection. It also provides scripted editor access with a shared lock, and working practices for coding agents on s&box projects. Install this repository's root as a skill folder named `sbox-context` in your Codex user skill location; keep a single checkout to maintain the scripts once. Nothing needs to be copied into each game repository.
+A companion to Facepunch's `sbox` skill for Codex and Claude Code. It provides searchable engine references, troubleshooting notes, optional shared-editor automation and Synty import guidance.
 
-The root `SKILL.md` is the entry point. Invoke `$sbox-context` while working in an s&box project, for example: "Use $sbox-context to set up references and the editor MCP connection in this project." Source is optional: ask for full setup or request it during an engine investigation. See `SKILL.md` for the development lookup workflow.
+Install the official skill through Preferences → AI Agents. Link this checkout as `sbox-context` in the agent's skills directory. The official skill reads guidance from the installed engine. Follow it for project creation, editor and scene work, compilation, hotload and publishing checks. Ordinary editor calls use `sbox-cli --call` from the game folder. No persistent MCP configuration is required.
 
-## Run directly
+## Shared references
 
-Requires Node.js 22+ and network access; source downloads additionally require Git. No npm packages are needed.
-
-```powershell
-node C:\Users\alext\src\sbox-context\scripts\sbox-context.js sync --project-root C:\path\to\game
-node C:\Users\alext\src\sbox-context\scripts\sbox-context.js sync --project-root C:\path\to\game --resources all
-node C:\Users\alext\src\sbox-context\scripts\sbox-context.js status --project-root C:\path\to\game
-```
-
-Default outputs are `docs/sbox-docs`, `docs/sbox-api`, and optional `reference/sbox-public`. `sbox-context.lock.json` records provenance, selection, and content fingerprints. Existing pins and paths are reused on refresh. To advance a source pin, pass `--source-ref HEAD`; to advance an API pin, pass `--api-url latest`. Documentation is a timestamped website snapshot and cannot be pinned to an engine release.
-
-Use `--help` for custom paths, timeouts, and pacing. Legacy snapshots require an explicit `--adopt` after inspecting/preserving custom files. Managed snapshots containing local edits are refused. Snapshot and manifest publication use staged replacement with rollback; if Windows locks a directory, close its watcher and retry. Resources commit individually, so an error fetching API after docs succeeded leaves the new docs and the old API intact. A project update lock prevents overlapping publications. If a process crashes, inspect its lock and retained staging directory before removing a stale lock and retrying.
-
-The lock manifest describes the snapshots on one machine. Commit it together with the snapshots, or ignore both; a committed manifest beside ignored snapshots makes machines that fetched at different times disagree. Engine source shared across machines can instead be a shallow git submodule at the source path. The optional `assets/agents-snippet.md` is merged by the agent during requested setup, not by the fetcher. No other references or project instructions are modified automatically.
-
-## Editor MCP
-
-Normal skill setup also configures or reuses the client's connection to the editor. Since engine 26.10.13 that is `sbox-cli`, which ships with every installation at `<engine>/bin/managed/sbox-cli.exe` and reaches the running editor over a per-user named pipe. Older editors served `http://127.0.0.1:7269/mcp`. The editor must be running with the intended game project open, and **Project Settings > AI > Enable MCP Communication** must be on. `references/mcp-setup.md` has the Codex and Claude Code entries. Check the connection independently with:
+From this checkout with Node 22+ and Git, use PowerShell to create a shared root and fetch all three snapshots. Substitute your game directory for `../my-game`.
 
 ```powershell
-node C:\Users\alext\src\sbox-context\scripts\check-mcp.js --project-root C:\path\to\game
+$cache = if ($env:SBOX_REFERENCES) { $env:SBOX_REFERENCES } else { Join-Path $HOME 'src/sbox-references' }
+New-Item -ItemType Directory -Force -Path $cache | Out-Null
+node scripts/sbox-context.js sync --project-root $cache --resources all
+node scripts/locate.js ../my-game
+node scripts/sbox-context.js status --project-root $cache
 ```
 
-The helper lists running instances and reads `editor_status` through sbox-cli; `--url` checks an older editor's HTTP endpoint. It changes neither configuration nor editor content. Run it from the desktop session: the pipe was not reachable from a remote SSH session.
+No npm packages are required. Git is needed only for source. Snapshots can be searched without an installed engine.
 
-The installation also ships version-matched references that need no download: the XML API docs `Sandbox.Engine.xml` and `Sandbox.Tools.xml` beside sbox-cli, and Facepunch's agent guidance through `sbox-cli --skill`.
+| Question | Where to look |
+| --- | --- |
+| Is this API available here? | Installed `Sandbox.Engine.xml` and `Sandbox.Tools.xml`, then a compile check |
+| Which types might help? | Generated `docs/sbox-api/types/` and `docs/sbox-api/schema.json` |
+| How is it intended to work? | Official docs in `docs/sbox-docs/` |
+| How is it implemented at a particular revision? | `reference/sbox-public/`, a shallow snapshot without Git metadata |
+| What happens in this build? | A focused live editor experiment |
 
-## Scripted editor access
+`locate.js <game> [shared-root]` checks each resource independently. Local entries in `sbox-context.lock.json` win, including custom paths and missing pins. Existing default directories without an entry count as unmanaged local overrides. A game can pin its own source while sharing docs and API.
 
-```powershell
-node C:\Users\alext\src\sbox-context\scripts\editor-lock.js take my-agent --project-root C:\path\to\game
-node C:\Users\alext\src\sbox-context\scripts\editor.js editor_status --project-root C:\path\to\game
-node C:\Users\alext\src\sbox-context\scripts\editor.js scene_trace @args.json --project-root C:\path\to\game --holder my-agent
-node C:\Users\alext\src\sbox-context\scripts\editor-lock.js release my-agent --project-root C:\path\to\game
-```
+For the shared root, an explicit argument wins over `SBOX_REFERENCES`. Otherwise discovery tries the game's sibling `sbox-references` directory and falls back to `~/src/sbox-references` if absent. Shared resources require a manifest entry. Discovery reads metadata only. Run `status` on each owning root to verify SHA-256 fingerprints. Both `status` and `sync` always target the explicit root.
 
-`editor.js` keeps one sbox-cli session, checks the open project before mutating, honours a project's `sbox-editor.json` (`deny`, `requireLock`), and refuses mutation under another holder's live lock. `references/project-practices.md` and `references/agent-workflow.md` hold the working practices; `assets/worker-preamble.md` is a template for multi-agent projects. `references/synty-import.md` covers preparing Synty POLYGON packs for s&box.
+## Refresh and recovery
 
-## Maintain
+- Existing projects need no migration. Use the game as `--project-root` for project pins. To migrate, populate and verify the shared root independently and preserve local work before retiring local snapshots and their manifest together.
+- Sync defaults to `docs,api`. Limit a refresh with `--resources source` or another comma-separated subset. Pass `--source-ref <commit-or-tag-or-branch>` or `--api-url <official-schema-json-url>` to select specific versions. Future syncs reuse the recorded commit and URL. Explicitly advance with `--source-ref HEAD` or `--api-url latest`. Coordinate shared updates with other users.
+- Website docs have a fetch date and hash. Every page in the documentation index is required. Extra cross-links returning 404 remain online links and appear under `missingCrossLinks` in the manifest. Other download errors fail the resource.
+- Keep snapshots and `sbox-context.lock.json` together in version control or ignore both. Ignore `.sbox-context-stage-*/`, `.sbox-context-update.lock` and any `.sbox-editor.lock`. Leave submodule-managed source out of sync.
+- Each resource stages and publishes independently. On failure check `status` and retry the affected resource. Close watchers blocking Windows renames. After a crash inspect retained staging and confirm no updater is active before clearing a stale lock. Inspect and back up unmanaged files before explicit `--adopt`. Managed local edits block refresh.
+- Run `node scripts/sbox-context.js --help` for custom relative paths and request timing. Keep resource paths disjoint and inside their root.
 
-```powershell
-node --test C:\Users\alext\src\sbox-context\scripts\tests\*.test.js
-```
+## Editor and maintenance
 
-Tests exercise fixture-based docs/API acquisition, failed refresh rollback, edit detection, path containment, pin reuse, and source snapshots from a local Git repository, and read-only MCP handshake/discovery behavior with fixtures. Live upstream downloads are separate smoke checks because endpoints and engine releases change. These scripts began with the reference fetchers in Border Royale; game-specific mechanics and reference implementations are excluded.
+Use the [optional client](references/mcp-setup.md) for repeated calls or [coordinated agents](references/agent-workflow.md). Adapt the [project template](assets/agents-snippet.md) to local authoring and verification policies. See [project practices](references/project-practices.md) for diagnosis and [Synty imports](references/synty-import.md) for asset conversion.
+
+Run `node --test scripts/tests/*.test.js` for offline fixtures. Live editor and upstream checks are separate.

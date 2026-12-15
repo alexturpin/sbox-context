@@ -19,10 +19,8 @@ formats below are from engine builds of autumn 2026.
 
 ## 1. Getting the files
 
-- **Use the Source Files zip for every pack** (`POLYGON_<Pack>_SourceFiles_v<N>.zip`). It holds
-  every FBX and texture the Unity package ships, byte for byte. It is the smallest download, and
-  its FBX names match SyntyDex ids. (The Unity package renames a few, for example
-  `Sappling` to `Sapling`.)
+- **Start with the Source Files zip** (`POLYGON_<Pack>_SourceFiles_v<N>.zip`). Compare its FBX
+  names and texture set with the pack version. Unity names can differ from SyntyDex ids.
 - **Also get the Unity package** when either of these is true:
   - its `MaterialList_*.txt` names many slots with no texture of the same name (roughly more
     than 15). The material recipe for those slots (tint, alpha, emission, metallic, smoothness)
@@ -33,15 +31,13 @@ formats below are from engine builds of autumn 2026.
 
   Read the Unity package as text data only (the `.mat`, `.prefab` and `.unity` YAML). Never
   import it, and still take FBX and textures from Source Files.
-- **Never use the Unreal download.** It is binary `.uasset`/`.umap` with the same geometry split
-  into more pieces.
-- **No format has LODs,** so plan triangle budgets with that in mind.
+- Prefer source assets over binary Unreal packages for this workflow. Check whether the pack
+  includes LODs before setting triangle budgets.
 - Folder layouts inside the zips vary between packs and versions, so match files by basename.
   Skip `Unreal/`, `OBJ/`, `Unsupported/` and character folders. Some packs bundle a full copy of
   POLYGON Generic: prefer each pack's own copy of a file over the bundled Generic one, and import
   Generic once, as its own pack.
-- The store blocks browser automation (Cloudflare). If you script bulk downloads, give the user
-  a script to run in their own signed-in browser. Run it dry first.
+- Work from authorized local downloads.
 - **Licence:** check the Synty EULA (and the subscription terms, for SyntyPass) before you commit
   source assets, especially to a public repository or a published package.
 
@@ -152,9 +148,9 @@ Record where each recipe came from in a comment at the top of the `.vmat`.
 A scripted importer paid for itself quickly. What worked:
 - Read straight from the zips, and extract only the files you cite.
 - Write files only when their bytes change, so re-runs are cheap and produce no diff.
-- Write the `.vmdl` and `.vmat` files offline. The editor isn't needed for that.
-- Ask the running editor to compile them in batches through `scripts/editor.js`, under the
-  editor lock.
+- Generate importer-owned `.vmdl` and `.vmat` files offline when appropriate. Preserve authored files.
+- Discover `asset_compile` in the running editor and compile in batches. Coordinate through the
+  shared client and lock when multiple workers use the editor.
 - Read the bounds back from the compiled `.vmdl_c` files and write a manifest: id, model path,
   unit and its error, materials, collision source, and notes.
 - Give the importer its own lock. Make deleting stale files an explicit `--prune` that is
