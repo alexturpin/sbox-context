@@ -1,0 +1,9 @@
+# Local s&box references and editor automation
+/.sbox-editor.lock
+/.sbox-editor.lock.*.tmp
+/sbox-context.lock.json
+/.sbox-context-stage-*/
+/.sbox-context-update.lock
+/docs/sbox-docs/
+/docs/sbox-api/
+/reference/sbox-public/

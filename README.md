@@ -4,6 +4,14 @@ A companion to Facepunch's `sbox` skill for Codex and Claude Code. It provides s
 
 Install the official skill through Preferences → AI Agents. Link this checkout as `sbox-context` in the agent's skills directory. The official skill reads guidance from the installed engine. Follow it for project creation, editor and scene work, compilation, hotload and publishing checks. Ordinary editor calls use `sbox-cli --call` from the game folder. No persistent MCP configuration is required.
 
+## Set up a new game
+
+Link this checkout's [skills/sbox-init](skills/sbox-init/SKILL.md) directory as a sibling of the installed `sbox-context` skill, named `sbox-init`. Both links use the same checkout. Create a game from a Facepunch template, leave its editor open and start a chat in the game folder.
+
+> Set up this new s&box game. It's a co-op puzzle game where two players operate a lighthouse.
+
+Use `$sbox-init` in Codex or `/sbox-init` in Claude Code followed by the concept for an explicit invocation. The [setup workflow](skills/sbox-init/SKILL.md) adapts `AGENTS.md` and `.gitignore`, initializes local Git if needed, verifies existing references and checks compilation and hotload when safe. It leaves gameplay, scenes, client settings and remotes alone. The temporary editor probe is removed after verification.
+
 ## Shared references
 
 From this checkout with Node 22+ and Git, use PowerShell to create a shared root and fetch all three snapshots. Substitute your game directory for `../my-game`.

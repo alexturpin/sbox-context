@@ -1,0 +1,4 @@
+interface:
+  display_name: "s&box Init"
+  short_description: "Set up a new s&box project from your game concept"
+  default_prompt: "Use $sbox-init to set up this new s&box game from my concept."

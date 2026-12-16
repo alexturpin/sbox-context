@@ -7,6 +7,8 @@ description: Use for s&box reference snapshots and pins, deep engine research, h
 
 Read the project's instructions first. Use Facepunch's `sbox` skill for project creation, editor operations, scene and prefab authoring, compilation, hotload and publishing checks. If the bootstrap is unavailable, run the installed `sbox-cli --skill` from the project and read the relevant skill and references. Ordinary calls use `sbox-cli --call`. Preserve client configuration, disabled connections and project policies.
 
+For “set up this new s&box game” and a game concept, follow the bundled [sbox-init workflow](skills/sbox-init/SKILL.md). Use the reference setup below for snapshot requests alone.
+
 ## Research
 
 Resolve `<skill-dir>` from this skill's location. Run `node "<skill-dir>/scripts/locate.js" "<game-dir>"` for read-only discovery. It reports the installed build, CLI, XML and effective snapshot paths. Search those paths explicitly with targeted queries because default searches often skip ignored trees.
@@ -29,8 +31,6 @@ node "<skill-dir>/scripts/sbox-context.js" status --project-root "<reference-dir
 ```
 
 Sync writes only to the explicit root. Use a game root for project pins. Reuse suitable snapshots and select only needed resources, e.g. `--resources docs,api`. Advance pins only on request with `--source-ref HEAD` or `--api-url latest`. Website docs are dated snapshots. Use `status` to verify fingerprints. Preserve local edits and inspect unmanaged content before explicit adoption. Report paths, versions, broken cross-links and any partial failures. See [refresh and recovery](README.md#refresh-and-recovery).
-
-For requested game setup, merge applicable lines from the [project template](assets/agents-snippet.md) into existing instructions. Ignore local staging and lock files. Keep snapshots and their manifest together if tracked.
 
 ## Optional workflows
 
